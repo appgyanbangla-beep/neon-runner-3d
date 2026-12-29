@@ -2,94 +2,371 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Neon Runner 3D</title>
   <style>
-    html, body { margin: 0; padding: 0; overflow: hidden; background: #050510; touch-action: none; }
-    #hud { position: fixed; top: 16px; left: 16px; color: #00f7ff; font-family: sans-serif; font-size: 18px; z-index: 10; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #050510; font-family: system-ui, sans-serif;
+      touch-action: none; user-select: none; color: #e8faff;
+    }
+    #hud {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      z-index: 20; pointer-events: none;
+    }
+    .stats {
+      background: rgba(10, 14, 38, 0.72); border: 1px solid rgba(0, 247, 255, 0.35);
+      border-radius: 12px; padding: 8px 12px; font-size: 14px; line-height: 1.45;
+      backdrop-filter: blur(6px);
+    }
+    .neon { color: #00f7ff; font-weight: 700; }
+    .pink { color: #ff2a85; font-weight: 700; }
+    .gold { color: #ffd166; font-weight: 700; }
+    .top-btns { display: flex; gap: 8px; pointer-events: auto; }
+    .btn {
+      background: rgba(15, 20, 52, 0.85); color: #fff;
+      border: 1px solid rgba(0, 247, 255, 0.45); border-radius: 10px;
+      padding: 8px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .btn:active { transform: scale(0.96); }
+    #controls {
+      position: fixed; bottom: 18px; left: 14px; right: 14px;
+      display: flex; justify-content: space-between; gap: 10px; z-index: 20;
+    }
+    .ctrl-btn {
+      flex: 1; height: 56px; border-radius: 14px; font-size: 16px; font-weight: 700;
+      color: #fff; background: rgba(12, 18, 48, 0.72);
+      border: 1px solid rgba(0, 247, 255, 0.4); cursor: pointer;
+    }
+    .ctrl-btn.jump { border-color: rgba(255, 42, 133, 0.7); color: #ff7ab6; }
+    .ctrl-btn:active { background: rgba(0, 247, 255, 0.25); }
+    #overlay {
+      position: fixed; inset: 0; background: rgba(5, 5, 16, 0.82);
+      display: none; flex-direction: column; justify-content: center; align-items: center;
+      z-index: 30; text-align: center; padding: 24px;
+    }
+    #overlay.show { display: flex; }
+    #overlay h1 { margin: 0 0 8px; font-size: 30px; color: #00f7ff; text-shadow: 0 0 16px #00f7ff; }
+    #overlay p { margin: 0 0 18px; color: #cfe8ff; font-size: 15px; }
+    #restartBtn {
+      background: linear-gradient(90deg, #00f7ff, #ff2a85); color: #050510;
+      border: none; border-radius: 12px; padding: 12px 26px; font-size: 16px; font-weight: 800;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
-  <div id="hud">Score: <span id="score">0</span></div>
+  <div id="hud">
+    <div class="stats">
+      <div>Score: <span id="score" class="neon">0</span> | Best: <span id="best" class="gold">0</span></div>
+      <div id="status" class="pink">Ready</div>
+    </div>
+    <div class="top-btns">
+      <button id="soundBtn" class="btn">Sound: ON</button>
+      <button id="pauseBtn" class="btn">Pause</button>
+    </div>
+  </div>
+
+  <div id="controls">
+    <button id="leftBtn" class="ctrl-btn">◀ Left</button>
+    <button id="jumpBtn" class="ctrl-btn jump">▲ Jump</button>
+    <button id="rightBtn" class="ctrl-btn">Right ▶</button>
+  </div>
+
+  <div id="overlay">
+    <h1 id="overlayTitle">Game Over</h1>
+    <p id="overlayText">Score: 0</p>
+    <button id="restartBtn">Play Again</button>
+  </div>
+
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
   <script>
+    // Sound (Web Audio API)
+    let soundOn = true;
+    let audioCtx = null;
+    function playTone(freq, duration = 0.12, type = "sine", vol = 0.08) {
+      if (!soundOn) return;
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      gain.gain.value = vol;
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.stop(audioCtx.currentTime + duration);
+    }
+
+    // Scene setup
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x050510, 0.03);
-    const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 100);
-    camera.position.set(0, 3.5, 7);
-    camera.lookAt(0, 1, -10);
+    scene.fog = new THREE.FogExp2(0x050510, 0.025);
+    const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 120);
+    camera.position.set(0, 4.2, 7.8);
+    camera.lookAt(0, 1.2, -12);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     document.body.appendChild(renderer.domElement);
 
+    // Track & neon rails
     const track = new THREE.Mesh(
-      new THREE.BoxGeometry(7, 0.4, 120),
-      new THREE.MeshBasicMaterial({ color: 0x121238 })
+      new THREE.BoxGeometry(7.6, 0.4, 140),
+      new THREE.MeshBasicMaterial({ color: 0x101336 })
     );
-    track.position.set(0, -0.2, -40);
+    track.position.set(0, -0.2, -50);
     scene.add(track);
 
-    const lanes = [-2, 0, 2];
-    let lane = 1, score = 0, speed = 0.35, gameOver = false;
-
-    const player = new THREE.Mesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshBasicMaterial({ color: 0x00f7ff })
-    );
-    player.position.set(lanes[lane], 0.5, 2);
-    scene.add(player);
-
-    const obstacles = [];
-    function spawnObstacle() {
-      const obs = new THREE.Mesh(
-        new THREE.BoxGeometry(1.3, 1.3, 1.3),
-        new THREE.MeshBasicMaterial({ color: 0xff2a85 })
+    for (const x of [-3.7, 3.7]) {
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.25, 140),
+        new THREE.MeshBasicMaterial({ color: 0x00f7ff })
       );
-      obs.position.set(lanes[Math.floor(Math.random() * 3)], 0.65, -60);
-      scene.add(obs);
-      obstacles.push(obs);
+      rail.position.set(x, 0.1, -50);
+      scene.add(rail);
     }
 
-    let touchStartX = null;
-    addEventListener("touchstart", e => touchStartX = e.touches[0].clientX);
+    const lanes = [-2.3, 0, 2.3];
+    let lane = 1;
+    let score = 0;
+    let best = Number(localStorage.getItem("neon_best_score") || 0);
+    let speed = 0.36;
+    let paused = false;
+    let gameOver = false;
+    let shieldTimer = 0;
+    let slowTimer = 0;
+
+    // Player + shield aura
+    const player = new THREE.Mesh(
+      new THREE.BoxGeometry(1.05, 1.05, 1.05),
+      new THREE.MeshBasicMaterial({ color: 0x00f7ff })
+    );
+    player.position.set(lanes[lane], 0.55, 2.2);
+    scene.add(player);
+
+    const shieldMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(1.05, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0x00ffaa, wireframe: true })
+    );
+    shieldMesh.visible = false;
+    player.add(shieldMesh);
+
+    // Jump physics
+    let vy = 0;
+    let isGrounded = true;
+    function triggerJump() {
+      if (paused || gameOver || !isGrounded) return;
+      vy = 0.24;
+      isGrounded = false;
+      playTone(520, 0.14, "triangle", 0.08);
+    }
+
+    const obstacles = [];
+    const pickups = [];
+
+    function spawnObstacle() {
+      const r = Math.random();
+      let type = "normal", w = 1.35, h = 1.35, d = 1.35, color = 0xff2a85, spd = 1;
+      if (r > 0.72) {
+        type = "tall"; h = 2.5; color = 0xb5179e;
+      } else if (r > 0.48) {
+        type = "fast"; spd = 1.35; color = 0xff6b35;
+      }
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshBasicMaterial({ color })
+      );
+      mesh.position.set(lanes[Math.floor(Math.random() * 3)], h / 2, -75);
+      scene.add(mesh);
+      obstacles.push({ mesh, type, spd });
+    }
+
+    function spawnPickup() {
+      const kind = Math.random() < 0.55 ? "shield" : "slow";
+      const color = kind === "shield" ? 0x00ffaa : 0xffd166;
+      const mesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.65, 0),
+        new THREE.MeshBasicMaterial({ color })
+      );
+      mesh.position.set(lanes[Math.floor(Math.random() * 3)], 1.0, -75);
+      scene.add(mesh);
+      pickups.push({ mesh, kind });
+    }
+
+    function moveLane(dir) {
+      if (paused || gameOver) return;
+      const next = lane + dir;
+      if (next >= 0 && next <= 2) {
+        lane = next;
+        playTone(360, 0.07, "sine", 0.05);
+      }
+    }
+
+    // Touch swipe & keyboard
+    let touchX = null, touchY = null;
+    addEventListener("touchstart", e => {
+      touchX = e.touches[0].clientX;
+      touchY = e.touches[0].clientY;
+    }, { passive: true });
     addEventListener("touchend", e => {
-      if (touchStartX === null) return;
-      const dx = e.changedTouches[0].clientX - touchStartX;
-      if (dx > 35 && lane < 2) lane++;
-      if (dx < -35 && lane > 0) lane--;
-      touchStartX = null;
-    });
+      if (touchX === null) return;
+      const dx = e.changedTouches[0].clientX - touchX;
+      const dy = e.changedTouches[0].clientY - touchY;
+      if (Math.abs(dy) > Math.abs(dx) && dy < -40) triggerJump();
+      else if (dx > 35) moveLane(1);
+      else if (dx < -35) moveLane(-1);
+      touchX = touchY = null;
+    }, { passive: true });
+
     addEventListener("keydown", e => {
-      if (e.key === "ArrowRight" && lane < 2) lane++;
-      if (e.key === "ArrowLeft" && lane > 0) lane--;
+      if (e.key === "ArrowLeft" || e.key === "a") moveLane(-1);
+      if (e.key === "ArrowRight" || e.key === "d") moveLane(1);
+      if (e.key === "ArrowUp" || e.key === " ") triggerJump();
     });
+
+    // Buttons
+    document.getElementById("leftBtn").onclick = () => moveLane(-1);
+    document.getElementById("rightBtn").onclick = () => moveLane(1);
+    document.getElementById("jumpBtn").onclick = triggerJump;
+
+    const soundBtn = document.getElementById("soundBtn");
+    soundBtn.onclick = () => {
+      soundOn = !soundOn;
+      soundBtn.textContent = `Sound: ${soundOn ? "ON" : "OFF"}`;
+    };
+
+    const pauseBtn = document.getElementById("pauseBtn");
+    const overlay = document.getElementById("overlay");
+    const overlayTitle = document.getElementById("overlayTitle");
+    const overlayText = document.getElementById("overlayText");
+
+    pauseBtn.onclick = () => {
+      if (gameOver) return;
+      paused = !paused;
+      pauseBtn.textContent = paused ? "Resume" : "Pause";
+      overlayTitle.textContent = "Paused";
+      overlayText.textContent = `Current Score: ${score}`;
+      document.getElementById("restartBtn").textContent = "Resume";
+      overlay.classList.toggle("show", paused);
+    };
+
+    document.getElementById("restartBtn").onclick = () => {
+      if (paused && !gameOver) {
+        paused = false;
+        pauseBtn.textContent = "Pause";
+        overlay.classList.remove("show");
+        return;
+      }
+      location.reload();
+    };
+
+    const scoreEl = document.getElementById("score");
+    const bestEl = document.getElementById("best");
+    const statusEl = document.getElementById("status");
+    bestEl.textContent = best;
 
     let frame = 0;
+    function endGame() {
+      gameOver = true;
+      playTone(150, 0.35, "sawtooth", 0.12);
+      if (score > best) {
+        best = score;
+        localStorage.setItem("neon_best_score", String(best));
+        bestEl.textContent = best;
+      }
+      overlayTitle.textContent = "Game Over";
+      overlayText.textContent = `Score: ${score} | Best: ${best}`;
+      document.getElementById("restartBtn").textContent = "Play Again";
+      overlay.classList.add("show");
+    }
+
     function loop() {
       requestAnimationFrame(loop);
-      if (gameOver) return;
+      if (paused || gameOver) {
+        renderer.render(scene, camera);
+        return;
+      }
+
       frame++;
-      if (frame % 45 === 0) spawnObstacle();
+      if (shieldTimer > 0) shieldTimer--;
+      if (slowTimer > 0) slowTimer--;
+      shieldMesh.visible = shieldTimer > 0;
+      if (shieldTimer > 0) shieldMesh.rotation.y += 0.08;
 
+      const activeSpeed = speed * (slowTimer > 0 ? 0.55 : 1) + Math.min(score * 0.004, 0.35);
+
+      if (frame % 46 === 0) spawnObstacle();
+      if (frame % 260 === 0) spawnPickup();
+
+      // Player horizontal & vertical motion
       player.position.x += (lanes[lane] - player.position.x) * 0.25;
-      speed += 0.0003;
-
-      for (let i = obstacles.length - 1; i >= 0; i--) {
-        const o = obstacles[i];
-        o.position.z += speed;
-        if (Math.abs(o.position.z - player.position.z) < 1.0 && Math.abs(o.position.x - player.position.x) < 1.0) {
-          gameOver = true;
-          document.getElementById("hud").innerHTML = `Game Over! Score: ${score} (Tap to restart)`;
-          addEventListener("pointerdown", () => location.reload(), { once: true });
-        }
-        if (o.position.z > 10) {
-          scene.remove(o);
-          obstacles.splice(i, 1);
-          score++;
-          document.getElementById("score").textContent = score;
+      if (!isGrounded) {
+        player.position.y += vy;
+        vy -= 0.014;
+        if (player.position.y <= 0.55) {
+          player.position.y = 0.55;
+          vy = 0;
+          isGrounded = true;
         }
       }
+
+      // Status text
+      const tags = [];
+      if (shieldTimer > 0) tags.push(`Shield ${Math.ceil(shieldTimer / 60)}s`);
+      if (slowTimer > 0) tags.push(`Slow-Mo ${Math.ceil(slowTimer / 60)}s`);
+      statusEl.textContent = tags.length ? tags.join(" • ") : "Running";
+
+      // Obstacles
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const o = obstacles[i];
+        o.mesh.position.z += activeSpeed * o.spd;
+        const hitZ = Math.abs(o.mesh.position.z - player.position.z) < 1.05;
+        const hitX = Math.abs(o.mesh.position.x - player.position.x) < 1.05;
+        const hitY = o.type === "tall" ? player.position.y < 2.2 : player.position.y < 1.35;
+
+        if (hitZ && hitX && hitY) {
+          scene.remove(o.mesh);
+          obstacles.splice(i, 1);
+          if (shieldTimer > 0) {
+            shieldTimer = 0;
+            playTone(260, 0.16, "square", 0.08);
+          } else {
+            endGame();
+            return;
+          }
+          continue;
+        }
+        if (o.mesh.position.z > 12) {
+          scene.remove(o.mesh);
+          obstacles.splice(i, 1);
+          score += o.type === "fast" ? 2 : 1;
+          scoreEl.textContent = score;
+        }
+      }
+
+      // Pickups
+      for (let i = pickups.length - 1; i >= 0; i--) {
+        const p = pickups[i];
+        p.mesh.position.z += activeSpeed;
+        p.mesh.rotation.y += 0.06;
+        if (Math.abs(p.mesh.position.z - player.position.z) < 1.2 && Math.abs(p.mesh.position.x - player.position.x) < 1.2) {
+          if (p.kind === "shield") shieldTimer = 60 * 8;
+          else slowTimer = 60 * 6;
+          playTone(740, 0.18, "triangle", 0.09);
+          scene.remove(p.mesh);
+          pickups.splice(i, 1);
+          continue;
+        }
+        if (p.mesh.position.z > 12) {
+          scene.remove(p.mesh);
+          pickups.splice(i, 1);
+        }
+      }
+
       renderer.render(scene, camera);
     }
     loop();
